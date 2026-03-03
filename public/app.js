@@ -18,7 +18,7 @@ function api(path, options = {}) {
   }).then(async (res) => {
     const text = await res.text();
     const data = (text && text.trim()) ? (() => { try { return JSON.parse(text); } catch (_) { return {}; } })() : {};
-    if (!res.ok) throw new Error(data.error || res.statusText || 'Request failed');
+    if (!res.ok) throw new Error(data.error || data.message || res.statusText || 'Request failed');
     return data;
   });
 }
@@ -57,6 +57,47 @@ function loadMatchSelects() {
   }).catch((e) => toast(e.message, 'error'));
 }
 
+function setupDropZone(zoneId, inputId, filesElId, multiple) {
+  const zone = document.getElementById(zoneId);
+  const input = document.getElementById(inputId);
+  const filesEl = document.getElementById(filesElId);
+  if (!zone || !input) return;
+
+  function updateUI() {
+    const files = input.files;
+    const hasFiles = files && files.length > 0;
+    zone.classList.toggle('has-files', hasFiles);
+    if (filesEl) {
+      if (hasFiles) {
+        const names = multiple ? Array.from(files).map((f) => f.name) : [files[0].name];
+        filesEl.textContent = names.length > 2 ? `${names.length} files: ${names.slice(0, 2).join(', ')}…` : names.join(', ');
+      } else filesEl.textContent = '';
+    }
+  }
+
+  zone.addEventListener('click', (e) => { if (e.target !== input) input.click(); });
+  zone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+  input.addEventListener('change', updateUI);
+
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', (e) => { e.preventDefault(); e.stopPropagation(); zone.classList.remove('drag-over'); });
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    zone.classList.remove('drag-over');
+    const dt = e.dataTransfer;
+    if (!dt || !dt.files.length) return;
+    const files = multiple ? dt.files : (dt.files.length ? [dt.files[0]] : []);
+    const dT = new DataTransfer();
+    for (let i = 0; i < files.length; i++) dT.items.add(files[i]);
+    input.files = dT.files;
+    updateUI();
+  });
+}
+
+setupDropZone('drop-zone-resumes', 'upload-resumes-input', 'drop-zone-resumes-files', true);
+setupDropZone('drop-zone-jd', 'upload-jd-input', 'drop-zone-jd-files', false);
+
 document.getElementById('upload-resumes-btn').addEventListener('click', () => {
   const input = document.getElementById('upload-resumes-input');
   if (!input.files || input.files.length === 0) {
@@ -72,6 +113,10 @@ document.getElementById('upload-resumes-btn').addEventListener('click', () => {
       const err = (data.results || []).filter((r) => r.error).length;
       document.getElementById('upload-resumes-status').textContent = `Uploaded ${ok} resume(s).${err ? ' ' + err + ' failed.' : ''}`;
       input.value = '';
+      const zone = document.getElementById('drop-zone-resumes');
+      const filesEl = document.getElementById('drop-zone-resumes-files');
+      if (zone) zone.classList.remove('has-files');
+      if (filesEl) filesEl.textContent = '';
       loadMatchSelects();
       toast(`Uploaded ${ok} resume(s)`);
     })
@@ -99,6 +144,10 @@ document.getElementById('upload-jd-btn').addEventListener('click', () => {
       }
       document.getElementById('upload-jd-status').textContent = parts.join('');
       input.value = '';
+      const zone = document.getElementById('drop-zone-jd');
+      const filesEl = document.getElementById('drop-zone-jd-files');
+      if (zone) zone.classList.remove('has-files');
+      if (filesEl) filesEl.textContent = '';
       loadMatchSelects();
       toast('JD uploaded and requirements extracted');
     })
@@ -109,6 +158,7 @@ document.getElementById('upload-jd-btn').addEventListener('click', () => {
 });
 
 let lastMatchResults = [];
+let lastMatchResultsRaw = [];
 let lastMatchJobTitle = '';
 let lastMatchJobRequirements = null;
 
@@ -159,6 +209,29 @@ function exportMatchExcel() {
     toast('No match results to export', 'error');
     return;
   }
+  const btnExcel = document.getElementById('match-export-excel');
+  const btnPdf = document.getElementById('match-export-pdf');
+  if (btnExcel) btnExcel.disabled = true;
+  if (btnPdf) btnPdf.disabled = true;
+  toast('Exporting…');
+  const reenable = () => {
+    setTimeout(() => {
+      if (btnExcel) btnExcel.disabled = lastMatchResults.length === 0;
+      if (btnPdf) btnPdf.disabled = lastMatchResults.length === 0;
+    }, 300);
+  };
+  if (typeof XLSX !== 'undefined') {
+    const data = [MATCH_EXPORT_HEADERS].concat(rows);
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    const colWidths = MATCH_EXPORT_HEADERS.map((_, i) => ({ wch: Math.min(Math.max(rows.reduce((w, r) => Math.max(w, String(r[i] || '').length), 8), 10), 40) }));
+    ws['!cols'] = colWidths;
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Match Results');
+    XLSX.writeFile(wb, `match-results-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast('Excel (.xlsx) exported');
+    reenable();
+    return;
+  }
   const csv = '\uFEFF' + [MATCH_EXPORT_HEADERS.map(escapeCsvCell).join(',')]
     .concat(rows.map((row) => row.map(escapeCsvCell).join(',')))
     .join('\r\n');
@@ -169,6 +242,7 @@ function exportMatchExcel() {
   a.click();
   URL.revokeObjectURL(a.href);
   toast('Excel (CSV) exported');
+  reenable();
 }
 
 function exportMatchPdf() {
@@ -177,39 +251,62 @@ function exportMatchPdf() {
     toast('No match results to export', 'error');
     return;
   }
+  const btnExcel = document.getElementById('match-export-excel');
+  const btnPdf = document.getElementById('match-export-pdf');
+  if (btnExcel) btnExcel.disabled = true;
+  if (btnPdf) btnPdf.disabled = true;
+  toast('Exporting…');
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
   doc.autoTable({
     head: [MATCH_EXPORT_HEADERS],
     body: rows,
-    startY: 20,
-    styles: { fontSize: 7 },
-    headStyles: { fillColor: [60, 60, 60] },
-    margin: { left: 14, right: 14 },
+    startY: 18,
+    styles: { fontSize: 6 },
+    headStyles: { fillColor: [60, 60, 60], fontSize: 6 },
+    margin: { left: 10, right: 10 },
+    tableWidth: 'auto',
   });
   doc.save(`match-results-${new Date().toISOString().slice(0, 10)}.pdf`);
   toast('PDF exported');
+  setTimeout(() => {
+    if (btnExcel) btnExcel.disabled = lastMatchResults.length === 0;
+    if (btnPdf) btnPdf.disabled = lastMatchResults.length === 0;
+  }, 300);
+}
+
+function sortMatchResults(results, sortBy) {
+  if (!results || results.length === 0) return results;
+  const key = document.getElementById('match-sort-by')?.value || 'score-desc';
+  const sorted = results.slice();
+  if (key === 'score-desc') sorted.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  else if (key === 'score-asc') sorted.sort((a, b) => (a.score ?? 0) - (b.score ?? 0));
+  else if (key === 'name-asc') sorted.sort((a, b) => String((a.name || a.candidateId || a.resumeId) || '').localeCompare(String((b.name || b.candidateId || b.resumeId) || '')));
+  else if (key === 'name-desc') sorted.sort((a, b) => String((b.name || b.candidateId || b.resumeId) || '').localeCompare(String((a.name || a.candidateId || a.resumeId) || '')));
+  return sorted;
 }
 
 function renderMatchResultsTable(results, jobTitle, jobRequirements) {
-  lastMatchResults = results;
   lastMatchJobTitle = jobTitle || '';
   lastMatchJobRequirements = jobRequirements || null;
+  lastMatchResultsRaw = results || [];
+  const sorted = sortMatchResults(lastMatchResultsRaw, document.getElementById('match-sort-by')?.value);
+  lastMatchResults = sorted;
   const hint = document.getElementById('match-results-hint');
   const table = document.getElementById('match-results-table');
   const btnExcel = document.getElementById('match-export-excel');
   const btnPdf = document.getElementById('match-export-pdf');
-  if (btnExcel) btnExcel.disabled = !results || results.length === 0;
-  if (btnPdf) btnPdf.disabled = !results || results.length === 0;
+  if (btnExcel) btnExcel.disabled = !sorted.length;
+  if (btnPdf) btnPdf.disabled = !sorted.length;
   hint.classList.add('hidden');
-  const allZero = results.every((r) => !r.error && (r.score === 0 || r.score == null));
-  const zeroHint = allZero && results.length > 0
+  const allZero = sorted.every((r) => !r.error && (r.score === 0 || r.score == null));
+  const zeroHint = allZero && sorted.length > 0
     ? '<p class="hint" style="margin-top:0.5rem;">Scores are 0 because this job has no requirements set. Open the <strong>Jobs</strong> tab, select the job, and add Core skills, Min experience, and Education, then run match again.</p>'
     : '';
-  table.innerHTML = results.length === 0
+  table.innerHTML = sorted.length === 0
     ? '<p class="hint">No results.</p>'
     : zeroHint + `<table class="results-table"><thead><tr><th>Candidate</th><th>Score</th><th>Breakdown</th><th>Resume</th></tr></thead><tbody>${
-        results.map((r, i) => {
+        sorted.map((r, i) => {
           if (r.error) return `<tr><td>${r.resumeId}</td><td colspan="3" class="error">${r.error}</td></tr>`;
           const b = r.breakdown || {};
           const br = `core ${(b.core ?? 0).toFixed(2)} · sec ${(b.secondary ?? 0).toFixed(2)} · exp ${(b.experience ?? 0).toFixed(2)} · proj ${(b.projects ?? 0).toFixed(2)} · edu ${(b.education ?? 0).toFixed(2)}`;
@@ -377,12 +474,16 @@ document.getElementById('match-detail-download-resume')?.addEventListener('click
 });
 
 document.getElementById('match-compute').addEventListener('click', () => {
+  const btn = document.getElementById('match-compute');
   const jobId = document.getElementById('match-job').value;
   const selResumes = document.getElementById('match-resumes');
   if (!jobId) {
     toast('Select a job (JD) first', 'error');
     return;
   }
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Matching…';
   api('/resumes').then((resumes) => {
     const selected = Array.from(selResumes?.selectedOptions || []).map((o) => o.value).filter(Boolean);
     const ids = selected.length > 0 ? selected : (resumes || []).map((r) => r._id);
@@ -396,11 +497,31 @@ document.getElementById('match-compute').addEventListener('click', () => {
     const results = (data.results || []).slice().sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
     renderMatchResultsTable(results, data.jobTitle, data.jobRequirements);
     toast(`Match done: ${results.length} result(s)`);
-  }).catch((e) => toast(e.message, 'error'));
+  }).catch((e) => toast(e.message, 'error')).finally(() => {
+    btn.disabled = false;
+    btn.textContent = originalText;
+  });
 });
 
 document.getElementById('match-export-excel')?.addEventListener('click', exportMatchExcel);
 document.getElementById('match-export-pdf')?.addEventListener('click', exportMatchPdf);
+document.getElementById('match-sort-by')?.addEventListener('change', () => {
+  if (lastMatchResultsRaw.length > 0) renderMatchResultsTable(lastMatchResultsRaw, lastMatchJobTitle, lastMatchJobRequirements);
+});
+
+// Sidebar search: filter current tab list by query
+document.querySelector('.sidebar-search')?.addEventListener('input', (e) => {
+  const q = (e.target.value || '').trim().toLowerCase();
+  const activePanel = document.querySelector('.panel.active');
+  if (!activePanel) return;
+  const list = activePanel.querySelector('.list');
+  if (!list) return;
+  const items = list.querySelectorAll('.list-item');
+  items.forEach((el) => {
+    const text = (el.textContent || '').toLowerCase();
+    el.style.display = q === '' || text.includes(q) ? '' : 'none';
+  });
+});
 
 // ---- Resumes tab ----
 function loadResumes() {
@@ -415,7 +536,7 @@ function loadResumes() {
         <div class="list-item" data-id="${r._id}">
           <label class="list-item-cb"><input type="checkbox" class="resume-cb" value="${r._id}"></label>
           <div>
-            <span class="id">${r.candidateId || r._id}</span>
+            <span class="id">${r.name || r.candidateId || r._id}</span>
             <div class="meta">${(r.extracted?.skills?.length || 0)} skills · ${r.extracted?.experienceYears ?? 0} yrs${r.fileName ? ' · ' + r.fileName : ''}</div>
           </div>
           <div class="actions">

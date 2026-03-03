@@ -28,6 +28,10 @@ const extractedSchema = new mongoose.Schema({
 const resumeSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
   candidateId: { type: String, index: true },
+  /** Extracted from resume text at upload; used for export and display */
+  name: { type: String },
+  email: { type: String },
+  mobile: { type: String },
   rawText: { type: String },
   extracted: { type: extractedSchema, default: () => ({}) },
   /** Stored file blob (PDF/TXT binary) */

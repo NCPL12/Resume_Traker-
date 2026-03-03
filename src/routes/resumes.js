@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Resume = require('../models/Resume');
 const MatchResult = require('../models/MatchResult');
-const extractFromRawText = require('../services/extractor').extractFromRawText;
+const { extractFromRawText, extractName, extractEmail, extractMobile } = require('../services/extractor');
 const { runPrecomputeForResume } = require('../services/precompute');
 
 router.post('/', async (req, res) => {
@@ -84,6 +84,9 @@ router.post('/:id/extract', async (req, res) => {
     if (!resume.rawText) return res.status(400).json({ error: 'No rawText to extract from' });
     const extracted = extractFromRawText(resume.rawText);
     resume.extracted = extracted;
+    resume.name = extractName(resume.rawText) || resume.name;
+    resume.email = extractEmail(resume.rawText) || resume.email;
+    resume.mobile = extractMobile(resume.rawText) || resume.mobile;
     await resume.save();
     res.json(resume);
   } catch (err) {

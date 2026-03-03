@@ -4,7 +4,7 @@ const path = require('path');
 const Resume = require('../models/Resume');
 const Job = require('../models/Job');
 const { extractTextFromFile } = require('../services/fileParser');
-const extractFromRawText = require('../services/extractor').extractFromRawText;
+const { extractFromRawText, extractName, extractEmail, extractMobile } = require('../services/extractor');
 const { parseJDToRequirements } = require('../services/jdParser');
 const { runPrecomputeForResume, runPrecomputeForJob } = require('../services/precompute');
 
@@ -31,10 +31,16 @@ router.post('/resumes', upload.array('resumes', 50), async (req, res) => {
         const text = await extractTextFromFile(file.buffer, file.originalname);
         const candidateId = path.basename(file.originalname, path.extname(file.originalname));
         const extracted = extractFromRawText(text);
+        const name = extractName(text);
+        const email = extractEmail(text);
+        const mobile = extractMobile(text);
         const ext = (path.extname(file.originalname) || '').toLowerCase();
         const mimeType = ext === '.pdf' ? 'application/pdf' : 'text/plain';
         const doc = await Resume.create({
           candidateId: candidateId || undefined,
+          name: name || undefined,
+          email: email || undefined,
+          mobile: mobile || undefined,
           rawText: text,
           extracted,
           fileBuffer: file.buffer,

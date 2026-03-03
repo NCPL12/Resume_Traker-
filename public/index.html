@@ -36,58 +36,79 @@
           <p class="main-date" id="main-date"></p>
         </div>
         <section id="upload" class="panel active" role="tabpanel">
-          <div class="card card-step">
-            <div class="card-step-head">
-              <span class="card-step-num">01</span>
-              <h2>Upload resumes</h2>
+          <div class="upload-panel">
+            <div class="upload-grid">
+              <div class="card card-step card-step-upload">
+                <div class="card-step-head">
+                  <span class="card-step-num">01</span>
+                  <h2>Upload resumes</h2>
+                </div>
+                <p class="hint">PDF or TXT. Multiple files OK. Name is taken from filename or detected from the resume.</p>
+                <div class="drop-zone" id="drop-zone-resumes" role="button" tabindex="0" aria-label="Drop resume files or click to browse">
+                  <input type="file" id="upload-resumes-input" accept=".pdf,.txt" multiple hidden>
+                  <span class="drop-zone-icon" aria-hidden="true">📄</span>
+                  <span class="drop-zone-text" id="drop-zone-resumes-text">Drop resumes here or click to browse</span>
+                  <span class="drop-zone-files" id="drop-zone-resumes-files"></span>
+                </div>
+                <div class="upload-actions">
+                  <button type="button" class="btn primary" id="upload-resumes-btn">Upload resumes</button>
+                </div>
+                <p id="upload-resumes-status" class="hint status-line"></p>
+              </div>
+              <div class="card card-step card-step-upload">
+                <div class="card-step-head">
+                  <span class="card-step-num">02</span>
+                  <h2>Upload Job Description</h2>
+                </div>
+                <p class="hint">One PDF or TXT. Edit in <strong>Jobs</strong> tab to set skills, experience, and education.</p>
+                <div class="drop-zone" id="drop-zone-jd" role="button" tabindex="0" aria-label="Drop JD file or click to browse">
+                  <input type="file" id="upload-jd-input" accept=".pdf,.txt" hidden>
+                  <span class="drop-zone-icon" aria-hidden="true">📋</span>
+                  <span class="drop-zone-text" id="drop-zone-jd-text">Drop JD here or click to browse</span>
+                  <span class="drop-zone-files" id="drop-zone-jd-files"></span>
+                </div>
+                <div class="upload-actions">
+                  <button type="button" class="btn primary" id="upload-jd-btn">Upload JD</button>
+                </div>
+                <p id="upload-jd-status" class="hint status-line"></p>
+              </div>
             </div>
-            <p class="hint">Use actual resume/CV files (PDF or TXT). You can select multiple at once. Candidate name is taken from the filename.</p>
-            <div class="upload-row">
-              <input type="file" id="upload-resumes-input" accept=".pdf,.txt" multiple>
-              <button type="button" class="btn primary" id="upload-resumes-btn">Upload resumes</button>
+            <div class="card card-step card-step-match">
+              <div class="card-step-head">
+                <span class="card-step-num">03</span>
+                <h2>Run match</h2>
+              </div>
+              <p class="hint">Pick a job and resumes (or leave resumes unselected to match all).</p>
+              <div class="match-config">
+                <div class="match-config-row">
+                  <label class="match-label">Job (JD)</label>
+                  <select id="match-job" class="match-select"></select>
+                </div>
+                <div class="match-config-row">
+                  <label class="match-label">Resumes to match <span class="match-label-hint">(Ctrl/Cmd to multi-select)</span></label>
+                  <select id="match-resumes" multiple size="5" class="match-select match-select-multi"></select>
+                </div>
+                <label class="checkbox-label spec-use-checkbox">
+                  <input type="checkbox" id="spec-use-enabled" checked>
+                  Check specifications when viewing match details
+                </label>
+                <button type="button" class="btn primary btn-run-match" id="match-compute">Run match</button>
+              </div>
             </div>
-            <p id="upload-resumes-status" class="hint status-line"></p>
-          </div>
-          <div class="card card-step">
-            <div class="card-step-head">
-              <span class="card-step-num">02</span>
-              <h2>Upload Job Description</h2>
-            </div>
-            <p class="hint">One PDF or TXT file. Then open the <strong>Jobs</strong> tab and edit this job to add required skills, min experience, and education so match scores are meaningful.</p>
-            <div class="upload-row">
-              <input type="file" id="upload-jd-input" accept=".pdf,.txt">
-              <button type="button" class="btn primary" id="upload-jd-btn">Upload JD</button>
-            </div>
-            <p id="upload-jd-status" class="hint status-line"></p>
-          </div>
-          <div class="card card-step">
-            <div class="card-step-head">
-              <span class="card-step-num">03</span>
-              <h2>Run match</h2>
-            </div>
-            <p class="hint">Select one JD and one or more resumes (or all). Then run match to see scores.</p>
-            <div class="row">
-              <label>Job (JD) <select id="match-job"></select></label>
-              <label>Resumes to match <select id="match-resumes" multiple size="6"></select></label>
-            </div>
-            <p class="hint">Hold Ctrl/Cmd to select multiple resumes. If none selected, all resumes are matched.</p>
-            <label class="checkbox-label spec-use-checkbox">
-              <input type="checkbox" id="spec-use-enabled" checked>
-              Check resumes against specifications when viewing match results
-            </label>
-            <button type="button" class="btn primary" id="match-compute">Run match</button>
           </div>
           <div class="card card-results">
             <h2>Match results</h2>
             <p id="match-results-hint" class="hint">Results appear here after you run match.</p>
-            <div class="match-results-export-actions">
-              <button type="button" class="btn secondary" id="match-export-excel" disabled title="Export current match results to Excel (CSV)">Export Excel</button>
-              <button type="button" class="btn secondary" id="match-export-pdf" disabled title="Export current match results to PDF">Export PDF</button>
+            <div class="match-results-toolbar">
+              <label class="match-sort-label">Sort: <select id="match-sort-by" title="Sort results"><option value="score-desc">Score (high first)</option><option value="score-asc">Score (low first)</option><option value="name-asc">Name (A–Z)</option><option value="name-desc">Name (Z–A)</option></select></label>
+              <div class="match-results-export-actions">
+                <button type="button" class="btn secondary" id="match-export-excel" disabled title="Export current match results to Excel">Export Excel</button>
+                <button type="button" class="btn secondary" id="match-export-pdf" disabled title="Export current match results to PDF">Export PDF</button>
+              </div>
             </div>
             <div id="match-results-table" class="match-results"></div>
           </div>
         </section>
-
     <section id="resumes" class="panel" role="tabpanel">
       <div class="panel-header">
         <h2>Resumes</h2>
@@ -112,7 +133,6 @@
       </div>
       <div id="resume-list" class="list"></div>
     </section>
-
     <section id="jobs" class="panel" role="tabpanel">
       <div class="panel-header">
         <h2>Jobs (JD)</h2>
@@ -150,7 +170,6 @@
         </div>
       </div>
     </section>
-
     <section id="specifications" class="panel" role="tabpanel">
       <div class="panel-header">
         <h2>Specifications</h2>
@@ -196,6 +215,7 @@
   <div id="wrong-origin-warning" class="card card-warning hidden">
     <strong>Wrong URL.</strong> Open from the server: <a href="http://localhost:3000">http://localhost:3000</a>. Run <code>npm start</code> first.
   </div>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
   <script src="/app.js"></script>

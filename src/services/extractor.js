@@ -6,13 +6,17 @@
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 const PHONE_REGEX = /(?:\+91[\s.-]*)?(?:(?:\d{2,4}[\s.-]*)?\d{3}[\s.-]*\d{3}[\s.-]*\d{4}|\d{10})/g;
-const NAME_LABEL_REGEX = /(?:^|\n)\s*(?:Name|Full\s*Name|Candidate\s*Name|Applicant)\s*[:\-]\s*([^\n\r]+)/im;
+const NAME_LABEL_REGEX = /(?:^|\n)\s*(?:Name|Full\s*Name|Candidate\s*Name|Applicant)\s*[:\s\-]*\s*([^\n\r]+)/im;
+const JOB_TITLE_KEYWORDS = /^(?:Software|Senior|Staff|Principal|Junior|Lead|Associate|Full\s*Stack|Front\s*End|Back\s*End|DevOps|Data)\s+.+(?:Engineer|Developer|Manager|Analyst|Architect|Designer|Consultant)$/i;
 
 const SKILL_DICTIONARY = [
   'JavaScript', 'TypeScript', 'Node.js', 'React', 'Vue', 'Angular', 'Python', 'Java', 'C#', 'Go', 'Rust',
   'REST', 'REST APIs', 'API', 'GraphQL', 'SQL', 'MongoDB', 'PostgreSQL', 'Redis', 'AWS', 'Docker', 'Kubernetes',
   'Git', 'CI/CD', 'Agile', 'Scrum', 'Linux', 'HTML', 'CSS', 'Express', 'Fastify', 'Next.js', 'Redux',
   'Machine Learning', 'Data Science', 'TensorFlow', 'PyTorch', 'Testing', 'Jest', 'Mocha', 'TDD',
+  'Azure', 'GCP', 'Google Cloud', 'Terraform', 'Kafka', 'Elasticsearch', 'Microservices', 'Nginx', 'Webpack',
+  'Vite', 'Svelte', 'Tailwind', 'Bootstrap', 'RESTful', 'gRPC', 'WebSockets', 'OAuth', 'JWT',
+  'Jenkins', 'GitHub Actions', 'CircleCI', 'Ansible', 'Prometheus', 'Grafana', 'ELK',
 ].map((s) => s.toLowerCase());
 
 const DEGREE_PATTERNS = [
@@ -47,7 +51,8 @@ function parseYearRangeYears(text) {
 
 /**
  * Extract candidate name from resume text.
- * Tries: "Name : X", "Full Name: X", "Candidate Name: X", then first line that looks like a name (2–4 words, no email/phone).
+ * Tries: "Name : X", "Full Name: X", "Candidate Name: X" (with optional spaces), then first line that looks like a name.
+ * Rejects lines that look like job titles (e.g. "Software Engineer").
  */
 function extractName(text) {
   if (!text || typeof text !== 'string') return '';
@@ -61,6 +66,7 @@ function extractName(text) {
   for (const line of lines.slice(0, 8)) {
     if (line.length < 3 || line.length > 60) continue;
     if (/@|\.com|\.in|\.org|\d{10}/.test(line)) continue;
+    if (JOB_TITLE_KEYWORDS.test(line)) continue;
     const words = line.split(/\s+/).filter((w) => w.length > 0);
     if (words.length >= 2 && words.length <= 5) {
       const looksLikeName = words.every((w) => /^[A-Za-z][A-Za-z.\'-]*$/.test(w));
@@ -80,14 +86,28 @@ function extractEmail(text) {
 }
 
 /**
- * Extract first mobile/phone number from resume text (Indian and international).
+ * Extract first mobile/phone number from resume text.
+ * Prefers Indian mobile (10 digits, first digit 6–9 after country code). Skips numbers in Fax:/Tel: when a clearer mobile exists.
  */
 function extractMobile(text) {
   if (!text || typeof text !== 'string') return '';
-  const m = text.match(PHONE_REGEX);
-  if (!m) return '';
-  const cleaned = m[0].replace(/[\s.-]/g, '').replace(/^\+?91/, '');
-  return cleaned.length >= 10 ? m[0].trim() : '';
+  const allPhones = text.match(PHONE_REGEX) || [];
+  let best = '';
+  for (const raw of allPhones) {
+    const cleaned = raw.replace(/[\s.-]/g, '');
+    const digitsOnly = cleaned.replace(/\D/g, '');
+    const withoutCountry = digitsOnly.replace(/^91/, '');
+    if (withoutCountry.length < 10) continue;
+    const firstDigit = withoutCountry.length >= 10 ? withoutCountry[withoutCountry.length - 10] : withoutCountry[0];
+    const isIndianMobile = /^[6-9]/.test(firstDigit);
+    if (isIndianMobile) return raw.trim();
+    if (!best) best = raw.trim();
+  }
+  if (best) {
+    const cleaned = best.replace(/[\s.-]/g, '').replace(/^\+?91/, '');
+    return cleaned.length >= 10 ? best : '';
+  }
+  return '';
 }
 
 /**

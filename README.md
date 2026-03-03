@@ -49,6 +49,9 @@ The app serves a single-page UI at the root:
 - `PORT` – Server port (default 3000)
 - `MONGODB_URI` – MongoDB connection string
 - `PRECOMPUTE_MATCHES_ON_SAVE=1` – Enable background match computation on resume/job create or update
+- `SIMILARITY_THRESHOLD` – Fuzzy match threshold 0–1 (default 0.55). Lower = more lenient; higher = stricter.
+
+Match run is limited to 100 resumes per request (configurable via `MAX_MATCH_RESUMES` in `src/config/weights.js`).
 
 ## Matching formula
 
@@ -56,4 +59,4 @@ Scores are 0–100. Each factor is 0–1; then:
 
 `score = w_core×S_core + w_sec×S_secondary + w_exp×S_experience + w_proj×S_projects + w_edu×S_education`
 
-Similarity threshold for fuzzy match: 0.6 (configurable in `src/config/weights.js`).
+Similarity threshold for fuzzy match is set by `SIMILARITY_THRESHOLD` (default 0.55).

@@ -34,6 +34,15 @@ const SKILL_SYNONYMS = {
   ms: ['m.s.', 'master', 'master of science'],
   be: ['b.e.', 'b.tech', 'bachelor of engineering'],
   btech: ['b.tech', 'b.e.', 'bachelor of engineering'],
+  kubernetes: ['k8s', 'kube'],
+  k8s: ['kubernetes', 'kube'],
+  'google cloud': ['gcp', 'google cloud platform'],
+  gcp: ['google cloud', 'google cloud platform'],
+  docker: ['containers', 'containerization'],
+  terraform: ['iac', 'infrastructure as code'],
+  redis: ['redis cache', 'redis db'],
+  graphql: ['gql'],
+  microservices: ['micro services', 'microservice'],
 };
 
 function expandWithSynonyms(term) {
