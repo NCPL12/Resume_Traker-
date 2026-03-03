@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resume Tracker – Smart ATS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="page">
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="sidebar-top">
+          <div class="sidebar-brand">
+            <h1 class="sidebar-title">Resume Tracker</h1>
+            <p class="sidebar-tagline">Smart matching without the guesswork</p>
+          </div>
+        </div>
+        <div class="sidebar-search-wrap">
+          <input type="search" class="sidebar-search" placeholder="Search" aria-label="Search">
+          <span class="sidebar-search-shortcut" title="Shortcut: /">/</span>
+        </div>
+        <nav class="sidebar-nav" role="tablist">
+          <button type="button" class="tab active" data-tab="upload" role="tab" aria-selected="true">Upload & Match</button>
+          <button type="button" class="tab" data-tab="resumes" role="tab" aria-selected="false">Resumes</button>
+          <button type="button" class="tab" data-tab="jobs" role="tab" aria-selected="false">Jobs</button>
+          <button type="button" class="tab" data-tab="specifications" role="tab" aria-selected="false">Specifications</button>
+        </nav>
+      </aside>
+      <main class="main">
+        <div class="main-header">
+          <h2 class="main-greeting">Resume Tracker</h2>
+          <p class="main-date" id="main-date"></p>
+        </div>
+        <section id="upload" class="panel active" role="tabpanel">
+          <div class="card card-step">
+            <div class="card-step-head">
+              <span class="card-step-num">01</span>
+              <h2>Upload resumes</h2>
+            </div>
+            <p class="hint">Use actual resume/CV files (PDF or TXT). You can select multiple at once. Candidate name is taken from the filename.</p>
+            <div class="upload-row">
+              <input type="file" id="upload-resumes-input" accept=".pdf,.txt" multiple>
+              <button type="button" class="btn primary" id="upload-resumes-btn">Upload resumes</button>
+            </div>
+            <p id="upload-resumes-status" class="hint status-line"></p>
+          </div>
+          <div class="card card-step">
+            <div class="card-step-head">
+              <span class="card-step-num">02</span>
+              <h2>Upload Job Description</h2>
+            </div>
+            <p class="hint">One PDF or TXT file. Then open the <strong>Jobs</strong> tab and edit this job to add required skills, min experience, and education so match scores are meaningful.</p>
+            <div class="upload-row">
+              <input type="file" id="upload-jd-input" accept=".pdf,.txt">
+              <button type="button" class="btn primary" id="upload-jd-btn">Upload JD</button>
+            </div>
+            <p id="upload-jd-status" class="hint status-line"></p>
+          </div>
+          <div class="card card-step">
+            <div class="card-step-head">
+              <span class="card-step-num">03</span>
+              <h2>Run match</h2>
+            </div>
+            <p class="hint">Select one JD and one or more resumes (or all). Then run match to see scores.</p>
+            <div class="row">
+              <label>Job (JD) <select id="match-job"></select></label>
+              <label>Resumes to match <select id="match-resumes" multiple size="6"></select></label>
+            </div>
+            <p class="hint">Hold Ctrl/Cmd to select multiple resumes. If none selected, all resumes are matched.</p>
+            <label class="checkbox-label spec-use-checkbox">
+              <input type="checkbox" id="spec-use-enabled" checked>
+              Check resumes against specifications when viewing match results
+            </label>
+            <button type="button" class="btn primary" id="match-compute">Run match</button>
+          </div>
+          <div class="card card-results">
+            <h2>Match results</h2>
+            <p id="match-results-hint" class="hint">Results appear here after you run match.</p>
+            <div class="match-results-export-actions">
+              <button type="button" class="btn secondary" id="match-export-excel" disabled title="Export current match results to Excel (CSV)">Export Excel</button>
+              <button type="button" class="btn secondary" id="match-export-pdf" disabled title="Export current match results to PDF">Export PDF</button>
+            </div>
+            <div id="match-results-table" class="match-results"></div>
+          </div>
+        </section>
+
+    <section id="resumes" class="panel" role="tabpanel">
+      <div class="panel-header">
+        <h2>Resumes</h2>
+        <!-- <button type="button" class="btn primary" id="resume-new-btn">New resume</button> -->
+      </div>
+      <div class="list-toolbar" id="resume-toolbar">
+        <label class="checkbox-label"><input type="checkbox" id="resume-select-all"> Select all</label>
+        <button type="button" class="btn secondary" id="resume-delete-selected">Delete selected</button>
+        <button type="button" class="btn danger" id="resume-delete-all">Delete all</button>
+      </div>
+      <div class="resume-form card hidden" id="resume-form">
+        <h3>Add resume manually</h3>
+        <label>Candidate ID <input type="text" id="resume-candidateId" placeholder="Optional"></label>
+        <label>Paste resume text <textarea id="resume-rawText" rows="6" placeholder="Paste raw text..."></textarea></label>
+        <label>Skills (JSON) <textarea id="resume-skills-json" rows="2" placeholder='[{"name":"Node.js","category":"core"}]'></textarea></label>
+        <label>Experience (years) <input type="number" id="resume-experienceYears" min="0" step="0.5"></label>
+        <label>Education (JSON) <textarea id="resume-education-json" rows="2" placeholder='[{"degree":"BS","field":"CS"}]'></textarea></label>
+        <div class="actions">
+          <button type="button" class="btn primary" id="resume-submit">Save</button>
+          <button type="button" class="btn secondary" id="resume-cancel">Cancel</button>
+        </div>
+      </div>
+      <div id="resume-list" class="list"></div>
+    </section>
+
+    <section id="jobs" class="panel" role="tabpanel">
+      <div class="panel-header">
+        <h2>Jobs (JD)</h2>
+        <!-- <button type="button" class="btn primary" id="job-new-btn">New job</button> -->
+      </div>
+      <div class="list-toolbar" id="job-toolbar">
+        <label class="checkbox-label"><input type="checkbox" id="job-select-all"> Select all</label>
+        <button type="button" class="btn secondary" id="job-delete-selected">Delete selected</button>
+        <button type="button" class="btn danger" id="job-delete-all">Delete all</button>
+      </div>
+      <div class="job-form card hidden" id="job-form">
+        <h3>Add job manually</h3>
+        <label>Title <input type="text" id="job-title" placeholder="Job title"></label>
+        <label>Core skills (comma) <input type="text" id="job-coreSkills" placeholder="Node.js, MongoDB"></label>
+        <label>Secondary skills (comma) <input type="text" id="job-secondarySkills"></label>
+        <label>Min experience (years) <input type="number" id="job-minExp" min="0"></label>
+        <label>Education (comma) <input type="text" id="job-education"></label>
+        <div class="actions">
+          <button type="button" class="btn primary" id="job-submit">Save</button>
+          <button type="button" class="btn secondary" id="job-cancel">Cancel</button>
+        </div>
+      </div>
+      <div id="job-list" class="list"></div>
+      <div class="job-edit-form card hidden" id="job-edit-form">
+        <h3>Edit job requirements</h3>
+        <input type="hidden" id="job-edit-id">
+        <label>Title <input type="text" id="job-edit-title" placeholder="Job title"></label>
+        <label>Core skills (comma) <input type="text" id="job-edit-coreSkills" placeholder="Node.js, MongoDB"></label>
+        <label>Secondary skills (comma) <input type="text" id="job-edit-secondarySkills"></label>
+        <label>Min experience (years) <input type="number" id="job-edit-minExp" min="0"></label>
+        <label>Education (comma) <input type="text" id="job-edit-education"></label>
+        <div class="actions">
+          <button type="button" class="btn primary" id="job-edit-save">Save</button>
+          <button type="button" class="btn secondary" id="job-edit-cancel">Cancel</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="specifications" class="panel" role="tabpanel">
+      <div class="panel-header">
+        <h2>Specifications</h2>
+      </div>
+      <p class="hint">Add keyword lists to check first. Paste a text description (one keyword per line or comma-separated) and add as a specification. When you view a match result, each spec shows whether the resume has an <strong>exact match</strong> (all keywords found). Use the checkbox on the <strong>Upload & Match</strong> page to enable or disable specification checking when viewing match details.</p>
+      <div class="card">
+        <h3>Add specification</h3>
+        <label>Name (optional) <input type="text" id="spec-name" placeholder="e.g. Must-have skills"></label>
+        <label>Paste text with keywords (one per line or comma-separated) <textarea id="spec-sourceText" rows="4" placeholder="JavaScript&#10;Node.js&#10;React&#10;MongoDB"></textarea></label>
+        <div class="actions">
+          <button type="button" class="btn primary" id="spec-add-btn">Add specification</button>
+        </div>
+      </div>
+      <div id="spec-list" class="list"></div>
+    </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="match-detail-modal" class="modal hidden" aria-hidden="true">
+      <div class="modal-backdrop" id="match-detail-backdrop"></div>
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3 id="match-detail-title">Match detail</h3>
+          <button type="button" class="modal-close" id="match-detail-close" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p class="match-detail-meta"><strong id="match-detail-candidate"></strong> &middot; <span id="match-detail-job"></span></p>
+          <p class="match-detail-score">Score: <strong id="match-detail-score"></strong></p>
+          <div class="match-detail-resume-actions">
+            <button type="button" class="btn secondary" id="match-detail-view-resume">View resume</button>
+            <button type="button" class="btn secondary" id="match-detail-download-resume">Download resume</button>
+          </div>
+          <div class="match-detail-breakdown" id="match-detail-breakdown"></div>
+          <h4 class="match-detail-what-title">What was matched</h4>
+          <div class="match-detail-what" id="match-detail-what"></div>
+          <h4 class="match-detail-what-title">Specifications (exact match)</h4>
+          <div class="match-detail-specs" id="match-detail-specs"></div>
+        </div>
+      </div>
+    </div>
+  <div id="toast" class="toast hidden" aria-live="polite"></div>
+  <div id="wrong-origin-warning" class="card card-warning hidden">
+    <strong>Wrong URL.</strong> Open from the server: <a href="http://localhost:3000">http://localhost:3000</a>. Run <code>npm start</code> first.
+  </div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <script src="/app.js"></script>
+  <script>
+    if (window.location.origin === 'null' || window.location.origin.startsWith('file:')) {
+      document.getElementById('wrong-origin-warning').classList.remove('hidden');
+    }
+  </script>
+</body>
+</html>
