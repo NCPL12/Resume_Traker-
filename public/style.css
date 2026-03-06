@@ -920,6 +920,17 @@ input[type="file"]::file-selector-button {
   background: var(--surface);
   color: var(--text);
 }
+.match-spec-filter {
+  min-width: 220px;
+}
+.match-search-input {
+  min-width: 240px;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
 .match-results-export-actions {
   display: flex;
   gap: 0.5rem;

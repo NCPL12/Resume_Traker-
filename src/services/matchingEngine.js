@@ -1,70 +1,24 @@
 const stringSimilarity = require('string-similarity');
 const { SIMILARITY_THRESHOLD, DEFAULT_WEIGHTS } = require('../config/weights');
+const { canonicalizeSkill, expandSkillVariants, normalizeText, textHasTerm } = require('./skillOntology');
 
 function normalize(str) {
-  return (str || '').toLowerCase().trim();
-}
-
-/** Skill equivalents so "JS" matches "JavaScript", "Node" matches "Node.js", etc. */
-const SKILL_SYNONYMS = {
-  js: ['javascript'],
-  javascript: ['js'],
-  node: ['node.js', 'nodejs'],
-  'node.js': ['node', 'nodejs'],
-  nodejs: ['node', 'node.js'],
-  react: ['reactjs', 'react.js'],
-  reactjs: ['react', 'react.js'],
-  'react.js': ['react', 'reactjs'],
-  vue: ['vuejs', 'vue.js'],
-  vuejs: ['vue'],
-  angular: ['angularjs', 'angular.js'],
-  angularjs: ['angular'],
-  'rest api': ['rest', 'api', 'restful', 'rest apis'],
-  rest: ['rest api', 'restful', 'api'],
-  api: ['rest api', 'apis'],
-  apis: ['api', 'rest api'],
-  html5: ['html'],
-  css3: ['css'],
-  ml: ['machine learning'],
-  'machine learning': ['ml'],
-  ai: ['artificial intelligence', 'machine learning'],
-  db: ['database', 'databases'],
-  sql: ['mysql', 'postgresql', 'sql server'],
-  bs: ['b.s.', 'bachelor', 'bachelor of science'],
-  ms: ['m.s.', 'master', 'master of science'],
-  be: ['b.e.', 'b.tech', 'bachelor of engineering'],
-  btech: ['b.tech', 'b.e.', 'bachelor of engineering'],
-  kubernetes: ['k8s', 'kube'],
-  k8s: ['kubernetes', 'kube'],
-  'google cloud': ['gcp', 'google cloud platform'],
-  gcp: ['google cloud', 'google cloud platform'],
-  docker: ['containers', 'containerization'],
-  terraform: ['iac', 'infrastructure as code'],
-  redis: ['redis cache', 'redis db'],
-  graphql: ['gql'],
-  microservices: ['micro services', 'microservice'],
-};
-
-function expandWithSynonyms(term) {
-  const n = normalize(term);
-  const list = [n];
-  if (SKILL_SYNONYMS[n]) list.push(...SKILL_SYNONYMS[n].map(normalize));
-  return list;
+  return normalizeText(str);
 }
 
 /** If resume has few extracted skills, check rawText for required terms (improves accuracy). */
 function candidateStringsWithRawFallback(resumeItems, rawText, requiredList) {
-  const fromExtract = (resumeItems || []).map((r) =>
-    typeof r === 'string' ? normalize(r) : normalize(r.name)
-  );
+  const fromExtract = (resumeItems || [])
+    .map((r) => typeof r === 'string' ? canonicalizeSkill(r) : canonicalizeSkill(r.name))
+    .filter(Boolean);
   if (fromExtract.length >= 3 || !rawText || typeof rawText !== 'string') return fromExtract;
   const raw = normalize(rawText);
   const extra = new Set(fromExtract);
   for (const req of requiredList || []) {
-    const variants = expandWithSynonyms(req);
+    const variants = expandSkillVariants(req);
     for (const v of variants) {
       if (v.length < 2) continue;
-      if (raw.includes(v)) extra.add(v);
+      if (textHasTerm(raw, v)) extra.add(canonicalizeSkill(v));
     }
   }
   return Array.from(extra);
@@ -77,13 +31,14 @@ function candidateStringsWithRawFallback(resumeItems, rawText, requiredList) {
  */
 function skillMatchScore(requiredList, resumeItems, rawText) {
   if (!requiredList || requiredList.length === 0) return 0;
-  const candidateStrings = candidateStringsWithRawFallback(resumeItems, rawText, requiredList);
+  const canonicalRequired = (requiredList || []).map(canonicalizeSkill).filter(Boolean);
+  const candidateStrings = candidateStringsWithRawFallback(resumeItems, rawText, canonicalRequired);
   if (candidateStrings.length === 0) return 0;
 
   let total = 0;
-  for (const req of requiredList) {
+  for (const req of canonicalRequired) {
     const reqNorm = normalize(req);
-    const variants = expandWithSynonyms(req);
+    const variants = expandSkillVariants(req);
     const best = candidateStrings.reduce((curBest, cand) => {
       for (const v of variants) {
         if (cand.includes(v) || v.includes(cand)) return Math.max(curBest, 0.95);
@@ -97,7 +52,7 @@ function skillMatchScore(requiredList, resumeItems, rawText) {
     }, 0);
     total += best >= SIMILARITY_THRESHOLD ? 1 : best;
   }
-  return total / requiredList.length;
+  return total / canonicalRequired.length;
 }
 
 /** Education equivalents: job "BS" should match resume "Bachelor of Science", etc. */
@@ -164,7 +119,7 @@ function projectsMatchScore(jobRequirements, resumeProjects) {
     ...(jobRequirements.coreSkills || []),
     ...(jobRequirements.secondarySkills || []),
     ...(jobRequirements.roleKeywords || []),
-  ].map(normalize);
+  ].map((k) => canonicalizeSkill(k) || normalize(k)).filter(Boolean);
   if (keywords.length === 0) return 0;
   const projects = resumeProjects || [];
   if (projects.length === 0) return 0;
@@ -176,7 +131,7 @@ function projectsMatchScore(jobRequirements, resumeProjects) {
 
   let total = 0;
   for (const kw of keywords) {
-    const variants = expandWithSynonyms(kw);
+    const variants = expandSkillVariants(kw);
     const best = projectTexts.reduce((best, text) => {
       for (const v of variants) {
         if (text.includes(v) || v.includes(text)) return Math.max(best, 0.9);

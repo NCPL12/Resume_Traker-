@@ -40,7 +40,10 @@ document.querySelectorAll('.tab').forEach((tab) => {
     document.getElementById(tab.dataset.tab).classList.add('active');
     if (tab.dataset.tab === 'resumes') loadResumes();
     if (tab.dataset.tab === 'jobs') loadJobs();
-    if (tab.dataset.tab === 'upload') loadMatchSelects();
+    if (tab.dataset.tab === 'upload') {
+      loadMatchSelects();
+      loadMatchSpecificationOptions();
+    }
     if (tab.dataset.tab === 'specifications') loadSpecifications();
   });
 });
@@ -161,11 +164,180 @@ let lastMatchResults = [];
 let lastMatchResultsRaw = [];
 let lastMatchJobTitle = '';
 let lastMatchJobRequirements = null;
+let matchSpecifications = [];
+const matchSpecResumeSearchCache = new Map();
+const matchSpecResumeFetchInFlight = new Map();
+const matchSpecResumeFullLoaded = new Set();
+
+function normalizeSpecText(value) {
+  return String(value || '').toLowerCase().trim();
+}
+
+function buildSearchTextFromResumeLike(resume) {
+  const extracted = (resume && resume.extracted) || {};
+  const extSkills = Array.isArray(extracted.skills) ? extracted.skills.map((s) => (typeof s === 'string' ? s : s?.name)) : [];
+  const extEducation = Array.isArray(extracted.education) ? extracted.education.map((e) => [e?.degree, e?.field, e?.institution].filter(Boolean).join(' ')) : [];
+  const extProjects = Array.isArray(extracted.projects) ? extracted.projects.flatMap((p) => [p?.title, p?.description, ...((p && p.technologies) || [])]) : [];
+  return [
+    resume?.rawText || '',
+    resume?.name || '',
+    resume?.email || '',
+    resume?.mobile || '',
+    ...extSkills,
+    ...extEducation,
+    ...extProjects,
+  ].join(' ').toLowerCase();
+}
+
+function seedSearchCacheFromMatchResults(results) {
+  (results || []).forEach((r) => {
+    if (!r || !r.resumeId || matchSpecResumeSearchCache.has(String(r.resumeId))) return;
+    const ext = r.resumeExtracted || {};
+    const pseudoResume = {
+      rawText: '',
+      name: r.name || '',
+      email: r.email || '',
+      mobile: r.mobile || '',
+      extracted: {
+        skills: ext.skills || [],
+        education: ext.education || [],
+        projects: ext.projects || [],
+      },
+    };
+    const id = String(r.resumeId);
+    matchSpecResumeSearchCache.set(id, buildSearchTextFromResumeLike(pseudoResume));
+    // Seeded from match output only; not full resume content.
+    matchSpecResumeFullLoaded.delete(id);
+  });
+}
+
+function ensureSearchTextForResumeIds(resumeIds) {
+  const ids = Array.from(new Set((resumeIds || []).map((id) => String(id)).filter(Boolean)));
+  if (ids.length === 0) return Promise.resolve();
+  const pending = ids.map((id) => {
+    if (matchSpecResumeFullLoaded.has(id)) return Promise.resolve();
+    if (matchSpecResumeFetchInFlight.has(id)) return matchSpecResumeFetchInFlight.get(id);
+    const p = api('/resumes/' + id)
+      .then((resume) => {
+        matchSpecResumeSearchCache.set(id, buildSearchTextFromResumeLike(resume || {}));
+        matchSpecResumeFullLoaded.add(id);
+      })
+      .catch(() => {
+        matchSpecResumeSearchCache.set(id, '');
+        matchSpecResumeFullLoaded.add(id);
+      })
+      .finally(() => {
+        matchSpecResumeFetchInFlight.delete(id);
+      });
+    matchSpecResumeFetchInFlight.set(id, p);
+    return p;
+  });
+  return Promise.all(pending).then(() => undefined);
+}
+
+function matchesSpecification(searchText, spec) {
+  const keywords = (spec?.keywords || []).map(normalizeSpecText).filter(Boolean);
+  if (keywords.length === 0) return false;
+  const source = normalizeSpecText(searchText);
+  return keywords.every((kw) => source.includes(kw));
+}
+
+function selectedSpecification() {
+  const filterEl = document.getElementById('match-spec-filter');
+  const selectedId = filterEl?.value || '';
+  if (!selectedId) return null;
+  return (matchSpecifications || []).find((s) => String(s._id) === String(selectedId)) || null;
+}
+
+function renderMatchSpecificationOptions() {
+  const filterEl = document.getElementById('match-spec-filter');
+  if (!filterEl) return;
+  const selectedValue = filterEl.value || '';
+  const options = ['<option value="">All candidates</option>'].concat(
+    (matchSpecifications || []).map((spec) => {
+      const label = (spec?.name && String(spec.name).trim()) || ((spec?.keywords || []).slice(0, 3).join(', ')) || 'Specification';
+      return `<option value="${spec._id}">${escapeHtml(label)}</option>`;
+    })
+  );
+  filterEl.innerHTML = options.join('');
+  const hasSelected = (matchSpecifications || []).some((s) => String(s._id) === String(selectedValue));
+  filterEl.value = hasSelected ? selectedValue : '';
+}
+
+function loadMatchSpecificationOptions() {
+  return api('/specifications')
+    .then((list) => {
+      matchSpecifications = Array.isArray(list) ? list : [];
+      renderMatchSpecificationOptions();
+    })
+    .catch(() => {
+      matchSpecifications = [];
+      renderMatchSpecificationOptions();
+    });
+}
+
+function applySpecificationFilter(results) {
+  const spec = selectedSpecification();
+  const all = results || [];
+  if (!spec) return { filtered: all, filterHint: '' };
+
+  const candidateIds = all.filter((r) => !r?.error && r?.resumeId).map((r) => String(r.resumeId));
+  const missing = candidateIds.filter((id) => !matchSpecResumeFullLoaded.has(id));
+  if (missing.length > 0) {
+    ensureSearchTextForResumeIds(missing).then(() => {
+      const current = selectedSpecification();
+      if (current && String(current._id) === String(spec._id) && lastMatchResultsRaw.length > 0) {
+        renderMatchResultsTable(lastMatchResultsRaw, lastMatchJobTitle, lastMatchJobRequirements);
+      }
+    });
+    return {
+      filtered: [],
+      filterHint: `Applying "${spec.name || 'selected specification'}" filter...`,
+    };
+  }
+
+  const filtered = all.filter((r) => {
+    if (r?.error || !r?.resumeId) return false;
+    const searchText = matchSpecResumeSearchCache.get(String(r.resumeId)) || '';
+    return matchesSpecification(searchText, spec);
+  });
+  const label = spec.name || (spec.keywords || []).slice(0, 3).join(', ') || 'selected specification';
+  return {
+    filtered,
+    filterHint: `Filtered by "${label}": ${filtered.length} of ${candidateIds.length} candidate(s).`,
+  };
+}
+
+function applyMatchSearchFilter(results) {
+  const q = (document.getElementById('match-search')?.value || '').trim().toLowerCase();
+  const all = results || [];
+  if (!q) return { filtered: all, filterHint: '' };
+  const filtered = all.filter((r) => {
+    if (!r || r.error) return false;
+    const ext = r.resumeExtracted || {};
+    const searchBlob = [
+      r.name || '',
+      r.candidateId || '',
+      r.resumeId || '',
+      r.email || '',
+      r.mobile || '',
+      ...(Array.isArray(ext.skills) ? ext.skills : []),
+      ...(Array.isArray(ext.education) ? ext.education : []),
+      ...(ext.experienceYears != null ? [String(ext.experienceYears)] : []),
+      ...(Array.isArray(ext.projects) ? ext.projects.map((p) => p.display || p.title || '') : []),
+    ].join(' ').toLowerCase();
+    return searchBlob.includes(q);
+  });
+  return {
+    filtered,
+    filterHint: `Search "${q}": ${filtered.length} of ${all.filter((r) => !r?.error).length} candidate(s).`,
+  };
+}
 
 // Export columns (match the Match Result table: empty when no data)
 const MATCH_EXPORT_HEADERS = [
-  'Sl.No', 'Candidate Reference', 'Date of Pr', 'Email ID', 'Mobile No', 'Education', 'Position',
-  'Total Exp', 'C CTC', 'E CTC', 'C Location', 'Notice Pe', 'Date of In', 'Interview Status', 'Remarks', 'NCPL DOJ',
+  'Sl.No', 'Candidate Reference', 'Date of Profile Receive', 'Skills', 'Email ID', 'Mobile No', 'Education', 'Position',
+  'Total Experience', 'C CTC', 'E CTC', 'C Location', 'Notice Period', 'Date of Interview', 'Interview Status', 'Remarks', 'NCPL DOJ',
 ];
 
 function getMatchExportRows() {
@@ -179,7 +351,8 @@ function getMatchExportRows() {
       return [
         String(index + 1),
         r.name || r.candidateId || r.resumeId || '', // Name / Candidate Reference (extracted from resume)
-        '', // Date of Pr
+        '', // Date of Profile Receive
+        '', // Skills (extracted from resume)
         r.email || '', // Email ID (extracted from resume)
         r.mobile || '', // Mobile No (extracted from resume)
         education, // Education (extracted: degree, field, institution)
@@ -290,7 +463,10 @@ function renderMatchResultsTable(results, jobTitle, jobRequirements) {
   lastMatchJobTitle = jobTitle || '';
   lastMatchJobRequirements = jobRequirements || null;
   lastMatchResultsRaw = results || [];
-  const sorted = sortMatchResults(lastMatchResultsRaw, document.getElementById('match-sort-by')?.value);
+  seedSearchCacheFromMatchResults(lastMatchResultsRaw);
+  const specFilter = applySpecificationFilter(lastMatchResultsRaw);
+  const searchFilter = applyMatchSearchFilter(specFilter.filtered);
+  const sorted = sortMatchResults(searchFilter.filtered, document.getElementById('match-sort-by')?.value);
   lastMatchResults = sorted;
   const hint = document.getElementById('match-results-hint');
   const table = document.getElementById('match-results-table');
@@ -303,9 +479,11 @@ function renderMatchResultsTable(results, jobTitle, jobRequirements) {
   const zeroHint = allZero && sorted.length > 0
     ? '<p class="hint" style="margin-top:0.5rem;">Scores are 0 because this job has no requirements set. Open the <strong>Jobs</strong> tab, select the job, and add Core skills, Min experience, and Education, then run match again.</p>'
     : '';
+  const specHint = specFilter.filterHint ? `<p class="hint" style="margin-top:0.5rem;">${escapeHtml(specFilter.filterHint)}</p>` : '';
+  const searchHint = searchFilter.filterHint ? `<p class="hint" style="margin-top:0.5rem;">${escapeHtml(searchFilter.filterHint)}</p>` : '';
   table.innerHTML = sorted.length === 0
-    ? '<p class="hint">No results.</p>'
-    : zeroHint + `<table class="results-table"><thead><tr><th>Candidate</th><th>Score</th><th>Breakdown</th><th>Resume</th></tr></thead><tbody>${
+    ? specHint + searchHint + '<p class="hint">No results.</p>'
+    : specHint + searchHint + zeroHint + `<table class="results-table"><thead><tr><th>Candidate</th><th>Score</th><th>Breakdown</th><th>Resume</th></tr></thead><tbody>${
         sorted.map((r, i) => {
           if (r.error) return `<tr><td>${r.resumeId}</td><td colspan="3" class="error">${r.error}</td></tr>`;
           const b = r.breakdown || {};
@@ -508,6 +686,12 @@ document.getElementById('match-export-pdf')?.addEventListener('click', exportMat
 document.getElementById('match-sort-by')?.addEventListener('change', () => {
   if (lastMatchResultsRaw.length > 0) renderMatchResultsTable(lastMatchResultsRaw, lastMatchJobTitle, lastMatchJobRequirements);
 });
+document.getElementById('match-spec-filter')?.addEventListener('change', () => {
+  if (lastMatchResultsRaw.length > 0) renderMatchResultsTable(lastMatchResultsRaw, lastMatchJobTitle, lastMatchJobRequirements);
+});
+document.getElementById('match-search')?.addEventListener('input', () => {
+  if (lastMatchResultsRaw.length > 0) renderMatchResultsTable(lastMatchResultsRaw, lastMatchJobTitle, lastMatchJobRequirements);
+});
 
 // Sidebar search: filter current tab list by query
 document.querySelector('.sidebar-search')?.addEventListener('input', (e) => {
@@ -642,7 +826,6 @@ function loadJobs() {
             <div class="meta">${(j.requirements?.coreSkills?.length || 0)} core skills · ${j.requirements?.minExperienceYears ?? 0} yrs · ${j.status}</div>
           </div>
           <div class="actions">
-            <button type="button" class="btn secondary btn-edit-job" data-id="${j._id}">Edit</button>
             <button type="button" class="btn danger btn-delete-job" data-id="${j._id}">Delete</button>
           </div>
         </div>
@@ -746,6 +929,11 @@ function loadSpecifications() {
   const el = document.getElementById('spec-list');
   if (!el) return;
   api('/specifications').then((list) => {
+    matchSpecifications = Array.isArray(list) ? list : [];
+    renderMatchSpecificationOptions();
+    if (lastMatchResultsRaw.length > 0) {
+      renderMatchResultsTable(lastMatchResultsRaw, lastMatchJobTitle, lastMatchJobRequirements);
+    }
     const el = document.getElementById('spec-list');
     if (!el) return;
     el.innerHTML = !list || list.length === 0
@@ -770,6 +958,8 @@ function loadSpecifications() {
       });
     });
   }).catch((e) => {
+    matchSpecifications = [];
+    renderMatchSpecificationOptions();
     if (el) el.innerHTML = '<p class="hint">Could not load specifications. If you see 404, restart the server (<code>npm start</code>) and refresh.</p>';
     toast(e.message || 'Failed to load specifications', 'error');
   });
@@ -796,5 +986,6 @@ if (mainDateEl) {
   mainDateEl.textContent = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 }
 loadMatchSelects();
+loadMatchSpecificationOptions();
 loadResumes();
 loadJobs();

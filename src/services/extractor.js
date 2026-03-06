@@ -3,6 +3,7 @@
  * Skills: dictionary match + tokenization. Experience: regex. Education: regex. Projects: section parsing.
  * Name, email, mobile: regex and line patterns for accurate export.
  */
+const { canonicalizeSkill } = require('./skillOntology');
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 const PHONE_REGEX = /(?:\+91[\s.-]*)?(?:(?:\d{2,4}[\s.-]*)?\d{3}[\s.-]*\d{3}[\s.-]*\d{4}|\d{10})/g;
@@ -130,7 +131,13 @@ function extractSkills(text) {
     if (tokens.length === 1 && words.includes(skill)) found.set(skill, 'secondary');
   }
 
-  return Array.from(found.entries()).map(([name, category]) => ({ name, category }));
+  const canonical = new Map();
+  for (const [name, category] of found.entries()) {
+    const n = canonicalizeSkill(name);
+    if (!n) continue;
+    canonical.set(n, category);
+  }
+  return Array.from(canonical.entries()).map(([name, category]) => ({ name, category }));
 }
 
 /**

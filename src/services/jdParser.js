@@ -3,12 +3,14 @@
  * Used when user uploads a JD file so the job gets requirements automatically.
  */
 
+const { canonicalizeSkill, expandSkillVariants, normalizeText, textHasTerm } = require('./skillOntology');
+
 const SKILL_DICTIONARY = [
   'JavaScript', 'TypeScript', 'Node.js', 'React', 'Vue', 'Angular', 'Python', 'Java', 'C#', 'Go', 'Rust',
   'REST', 'REST APIs', 'API', 'GraphQL', 'SQL', 'MongoDB', 'PostgreSQL', 'Redis', 'AWS', 'Docker', 'Kubernetes',
   'Git', 'CI/CD', 'Agile', 'Scrum', 'Linux', 'HTML', 'CSS', 'Express', 'Fastify', 'Next.js', 'Redux',
   'Machine Learning', 'Data Science', 'TensorFlow', 'PyTorch', 'Testing', 'Jest', 'Mocha', 'TDD',
-  'REST APIs', 'RESTful', 'Microservices', 'OOP', 'Data Structures', 'Algorithms', 'REST API',
+  'RESTful', 'Microservices', 'OOP', 'Data Structures', 'Algorithms', 'Terraform', 'Kafka',
 ];
 
 const DEGREE_TERMS = [
@@ -17,41 +19,82 @@ const DEGREE_TERMS = [
   'Engineering', 'Information Technology', 'IT',
 ];
 
-function normalize(str) {
-  return (str || '').toLowerCase().trim();
+function toCanonicalSkillList(skills) {
+  const seen = new Set();
+  const out = [];
+  for (const skill of skills || []) {
+    const canonical = canonicalizeSkill(skill);
+    if (!canonical || seen.has(canonical)) continue;
+    seen.add(canonical);
+    out.push(canonical);
+  }
+  return out;
+}
+
+function collectSkillHits(text) {
+  const source = normalizeText(text);
+  const hits = new Map();
+  for (const skill of SKILL_DICTIONARY) {
+    const canonical = canonicalizeSkill(skill);
+    const variants = expandSkillVariants(canonical);
+    for (const variant of variants) {
+      if (variant.length < 2) continue;
+      if (textHasTerm(source, variant)) {
+        hits.set(canonical, (hits.get(canonical) || 0) + 1);
+        break;
+      }
+    }
+  }
+  return hits;
 }
 
 /**
- * Extract skills mentioned in JD text. Prefer text under "Requirements", "Must have", "Skills".
+ * Extract skills from JD using required/preferred sections and fallback to full text.
  */
 function extractSkillsFromJD(text) {
   if (!text || typeof text !== 'string') return { core: [], secondary: [] };
-  const normalized = text.toLowerCase();
-  const fullText = normalized;
+  const source = normalizeText(text);
 
-  // Prefer section after "requirements", "must have", "skills required", "qualifications"
-  const sectionRegex = /(?:requirements?|must\s+have|skills?\s*(?:required|needed)?|qualifications?|key\s+skills?)[\s:]*([\s\S]*?)(?=\n\s*\n|\n[A-Z][a-z\s]+:|\n\*\s|\n-\s|\n•|$)/gi;
-  let sectionText = fullText;
-  const sections = [];
+  const mustHaveRegex = /(?:must\s*have|required|mandatory|minimum\s+requirements?|essential\s+skills?)[\s:]*([\s\S]*?)(?=\n\s*\n|\n[A-Z][a-z\s]+:|$)/gi;
+  const niceToHaveRegex = /(?:good\s*to\s*have|preferred|nice\s*to\s*have|bonus|plus)[\s:]*([\s\S]*?)(?=\n\s*\n|\n[A-Z][a-z\s]+:|$)/gi;
+
+  const mustSections = [];
+  const niceSections = [];
   let match;
-  while ((match = sectionRegex.exec(text)) !== null) {
-    sections.push(match[1].toLowerCase());
-  }
-  if (sections.length > 0) sectionText = sections.join(' ');
+  while ((match = mustHaveRegex.exec(text)) !== null) mustSections.push(match[1]);
+  while ((match = niceToHaveRegex.exec(text)) !== null) niceSections.push(match[1]);
 
-  const found = new Set();
-  for (const skill of SKILL_DICTIONARY) {
-    const skillLower = normalize(skill);
-    if (skillLower.length < 2) continue;
-    if (sectionText.includes(skillLower) || fullText.includes(skillLower)) {
-      found.add(skill);
+  const mustHits = collectSkillHits(mustSections.join('\n'));
+  const niceHits = collectSkillHits(niceSections.join('\n'));
+  const allHits = collectSkillHits(source);
+
+  const core = new Set();
+  const secondary = new Set();
+
+  for (const skill of mustHits.keys()) core.add(skill);
+  for (const skill of niceHits.keys()) {
+    if (!core.has(skill)) secondary.add(skill);
+  }
+
+  const rankedAll = Array.from(allHits.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([skill]) => skill);
+
+  if (core.size < 3) {
+    for (const skill of rankedAll) {
+      if (core.size >= 6) break;
+      core.add(skill);
     }
   }
+  for (const skill of rankedAll) {
+    if (secondary.size >= 8) break;
+    if (!core.has(skill)) secondary.add(skill);
+  }
 
-  const arr = Array.from(found);
-  const core = arr.slice(0, Math.ceil(arr.length / 2) + 2);
-  const secondary = arr.filter((s) => !core.includes(s));
-  return { core, secondary };
+  return {
+    core: toCanonicalSkillList(Array.from(core)),
+    secondary: toCanonicalSkillList(Array.from(secondary)),
+  };
 }
 
 /**
@@ -69,8 +112,8 @@ function extractExperienceFromJD(text) {
   for (const re of patterns) {
     let match;
     while ((match = re.exec(text)) !== null) {
-      const y = parseInt(match[1], 10);
-      if (y > maxYears) maxYears = y;
+      const years = parseInt(match[1], 10);
+      if (years > maxYears) maxYears = years;
     }
   }
   return maxYears;
@@ -92,7 +135,7 @@ function extractEducationFromJD(text) {
 }
 
 /**
- * Extract role/title keywords from JD (e.g. "Senior Developer", "Backend Engineer").
+ * Extract role/title keywords from JD (e.g. "senior backend engineer").
  */
 function extractRoleKeywordsFromJD(text) {
   if (!text || typeof text !== 'string') return [];
@@ -105,7 +148,7 @@ function extractRoleKeywordsFromJD(text) {
   for (const re of rolePatterns) {
     let match;
     while ((match = re.exec(text)) !== null) {
-      keywords.push(match[1].trim());
+      keywords.push(normalizeText(match[1]));
     }
   }
   return [...new Set(keywords)].slice(0, 8);
